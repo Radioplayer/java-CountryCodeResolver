@@ -20,6 +20,7 @@ import java.io.BufferedReader;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -48,7 +49,9 @@ public class Resolver {
 		// parse countries csv table
 		try {
 			BufferedReader reader = new BufferedReader(new InputStreamReader(
-					this.getClass().getResourceAsStream("countries.csv")));
+					this.getClass().getResourceAsStream("/countries.csv"),
+					StandardCharsets.UTF_8)
+			);
 
 			String nextLine;
 			while ((nextLine = reader.readLine()) != null) {
