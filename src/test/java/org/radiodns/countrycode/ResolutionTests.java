@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package unit;
+package org.radiodns.countrycode;
 
 import static org.junit.Assert.assertEquals;
 

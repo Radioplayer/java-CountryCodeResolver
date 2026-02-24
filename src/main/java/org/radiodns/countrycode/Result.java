@@ -42,6 +42,12 @@ public class Result {
 				this.isoCountryCode.equals(((Result) obj).isoCountryCode) &&
 				this.gcc.equals(((Result) obj).gcc));
 	}
+
+	@Override
+	public String toString() {
+		return "Result [broadcastCountryCode=" + broadcastCountryCode + ", ecc=" + ecc  + ", isoCountryCode="  + isoCountryCode
+				+ ", gcc=" + gcc + "]";
+	}
 	
 	@Override
 	public int hashCode() {
