@@ -58,7 +58,10 @@ public class Resolver {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    String[] parts = line.split(",");
+                    // The -1 limit keeps trailing empty fields. Countries with no bordering
+                    // countries (Bermuda, Hong Kong, Macau, New Zealand, Saint Helena) have an
+                    // empty last column; without it they yield 4 parts and are silently dropped.
+                    String[] parts = line.split(",", -1);
                     if (parts.length < 5) continue; // Skip malformed rows.
 
                     // Store the id lists as SETs for O(1) membership checks.
@@ -72,6 +75,15 @@ public class Resolver {
 
                     for (String id : countryIds) {
                         GCC_LOOKUP.put((id + country.ecc()).toUpperCase(Locale.US), country);
+
+                        // Two-nibble country ids (the RDS code 'B' shared by the US and Canada)
+                        // stay reachable through their leading nibble alone: per ETSI TS 103 270
+                        // clause A.1 a GCC is always 1-char country code + 2-char ECC, and the ECC
+                        // by itself already identifies the country. putIfAbsent so that a genuine
+                        // single-nibble id always wins.
+                        if (id.length() > 1) {
+                            GCC_LOOKUP.putIfAbsent((id.charAt(0) + country.ecc()).toUpperCase(Locale.US), country);
+                        }
                     }
                 }
             }
@@ -155,8 +167,15 @@ public class Resolver {
     public List<Result> resolveGCC() throws ResolutionException {
         String broadcastCountryId;
 
+        // First TWO nibbles of the RDS/RBDS PI code ("CC2" in figure A.1 of ETSI TS 103 270).
+        // Some country ids are shared by two countries -- the RDS code 'B' belongs to both the US
+        // and Canada -- and only the second nibble tells them apart (annex A.2, NOTE). It stays
+        // null for DAB, where the standard defines no such rule.
+        String extendedCountryId = null;
+
         if (mRdsPi != null) {
             broadcastCountryId = String.valueOf(mRdsPi.charAt(0));
+            extendedCountryId = mRdsPi.substring(0, 2);
         } else if (mDabSId != null && mDabSId.length() == 4) {
             broadcastCountryId = String.valueOf(mDabSId.charAt(0));
         } else if (mDabSId != null && mDabSId.length() == 8) {
@@ -166,7 +185,7 @@ public class Resolver {
         }
 
         if (mIsoCountryCode != null) {
-            return resolveGCCWithCountryCode(mIsoCountryCode, broadcastCountryId);
+            return resolveGCCWithCountryCode(mIsoCountryCode, broadcastCountryId, extendedCountryId);
         } else if (mEcc != null) {
             return resolveGCCWithECC(mEcc, broadcastCountryId);
         } else {
@@ -182,7 +201,7 @@ public class Resolver {
         return Collections.singletonList(new Result(broadcastCountryCode, ecc, country.isoCountryCode()));
     }
 
-    private List<Result> resolveGCCWithCountryCode(String isoCountryCode, String broadcastCountryCode) throws ResolutionException {
+    private List<Result> resolveGCCWithCountryCode(String isoCountryCode, String broadcastCountryCode, String extendedCountryCode) throws ResolutionException {
         Country reportedCountry = COUNTRY_LOOKUP.get(isoCountryCode);
 
         if (reportedCountry == null) {
@@ -192,17 +211,22 @@ public class Resolver {
         List<Result> resultList = new ArrayList<>();
 
         // getCountryIds() is a Set, so this membership check is O(1).
-        if (reportedCountry.countryIds().contains(broadcastCountryCode)) {
+        if (matchesCountryId(reportedCountry.countryIds(), broadcastCountryCode, extendedCountryCode)) {
             resultList.add(new Result(broadcastCountryCode, reportedCountry.ecc(), reportedCountry.isoCountryCode()));
         } else {
             // Search the neighbouring countries.
             for (String nearbyCountry : reportedCountry.nearbyCountries()) {
                 String[] countryParts = nearbyCountry.split(":");
                 // Guard against malformed "<code>:<iso>" entries in the CSV.
-                if (countryParts.length == 2 && broadcastCountryCode.equals(countryParts[0])) {
+                if (countryParts.length != 2) {
+                    continue;
+                }
+                if (broadcastCountryCode.equals(countryParts[0]) || countryParts[0].equals(extendedCountryCode)) {
                     Country adjacent = COUNTRY_LOOKUP.get(countryParts[1]);
                     if (adjacent != null) {
-                        resultList.add(new Result(countryParts[0], adjacent.ecc(), countryParts[1]));
+                        // Always the single-nibble code: a GCC is 1-char country code + 2-char ECC,
+                        // even when the two-nibble form is what selected this neighbour.
+                        resultList.add(new Result(broadcastCountryCode, adjacent.ecc(), countryParts[1]));
                     }
                 }
             }
@@ -213,5 +237,19 @@ public class Resolver {
         }
 
         return resultList;
+    }
+
+    /**
+     * Tells whether a country owns the received broadcast country code.
+     *
+     * <p>Matching is attempted on the single-nibble code first and then on the two-nibble form,
+     * which is what distinguishes the US ({@code B1}, {@code B8}-{@code BF}) from Canada
+     * ({@code B2}-{@code B7}) on their shared RDS country code 'B'.
+     *
+     * @param extendedCountryCode the two-nibble form, or {@code null} when it does not apply (DAB).
+     */
+    private static boolean matchesCountryId(Set<String> countryIds, String broadcastCountryCode, String extendedCountryCode) {
+        return countryIds.contains(broadcastCountryCode)
+                || (extendedCountryCode != null && countryIds.contains(extendedCountryCode));
     }
 }
