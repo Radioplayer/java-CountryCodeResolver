@@ -1,4 +1,7 @@
+build/
+.gradle
+.idea
+.kotlin
+local.properties
+*.iml
 .DS_Store
-.idea/
-target/
-out/
