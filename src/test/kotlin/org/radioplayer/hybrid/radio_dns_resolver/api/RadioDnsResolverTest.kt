@@ -143,6 +143,34 @@ class RadioDnsResolverTest {
     }
 
     @Test
+    fun `resolveDabGcc refuses a SID that does not follow the 32-bit layout`() = runBlocking {
+        // ETSI EN 300 401 clause 6.3.1: a 32-bit SId is ECC (8) | country id (4) | service
+        // reference (20). Neither field may be zero - the ECC is mandatory and 0 is not an assigned
+        // country id - so these two are not wider spellings of the 16-bit SId c221, they are
+        // identifiers the standard does not define.
+        //
+        // This class implements the standard, so the right answer is to resolve nothing.
+        assertNull(RadioDnsResolver.resolveDabGcc(sid = "0000c221", isoCountryCode = "GB"))
+        assertNull(RadioDnsResolver.resolveDabGcc(sid = "e100c221", isoCountryCode = "GB"))
+        assertNull(RadioDnsResolver.resolveDabGcc(sid = "0000c221"))
+    }
+
+    @Test
+    fun `resolveDabGcc keeps the SID's own ECC over the device country`() = runBlocking {
+        // The head unit is in Germany, the SId is Italian (ECC E0, country id '5'). The device
+        // country is a hint about the RECEIVER; the ECC in the SId identifies the BROADCASTER, so it
+        // wins. Germany does not list Italy among its neighbours, so deferring to the hint -- which
+        // is what setIsoCountryCode() silently did by clearing the ECC -- resolved to null instead.
+        assertEquals("5e0", RadioDnsResolver.resolveDabGcc(sid = "e0505678", isoCountryCode = "DE"))
+    }
+
+    @Test
+    fun `resolveDabGcc still lets an over-the-air ECC outrank the SID's own`() = runBlocking {
+        // Country id 'C' with ECC E0 is Malta; the SId's own first byte says E1 (the UK).
+        assertEquals("ce0", RadioDnsResolver.resolveDabGcc(sid = "e1c00098", ecc = "E0"))
+    }
+
+    @Test
     fun `resolveDabGcc accepts lower and upper case input alike`() = runBlocking {
         assertEquals(
             RadioDnsResolver.resolveDabGcc(sid = "C221", isoCountryCode = "gb"),

@@ -76,8 +76,12 @@ object RadioDnsResolver {
     /**
      * Resolves the GCC for a DAB/DAB+ station.
      *
+     * An 8-character [sid] embeds the BROADCASTER's ECC, whereas [isoCountryCode] only says where the
+     * RECEIVER currently is - the two disagree for every foreign station, so the embedded ECC wins
+     * over the hint. An [ecc] received over the air still outranks both.
+     *
      * @param sid Service identifier (4 or 8 hexadecimal characters).
-     * @param isoCountryCode Optional; may be omitted when [sid] is 8 characters (it already embeds the ECC).
+     * @param isoCountryCode Optional; ignored when [sid] is a full-width 32-bit SId (it already embeds the ECC).
      * @param ecc Optional Extended Country Code, when received over the air.
      * @return The GCC in lower case, or `null` if resolution fails.
      */
@@ -86,12 +90,21 @@ object RadioDnsResolver {
             val resolver = Resolver()
             resolver.setDabSId(sid)
 
-            // Priority: ECC > ISO country code > 8-char SID (which already carries the ECC).
+            // Priority: the over-the-air ECC > the ECC EMBEDDED IN THE SID > the ISO hint.
+            //
+            // The last demotion is the one that matters. [Resolver.setDabSId] has already derived
+            // the SId's own ECC when it carries one, and the setters are last-write-wins:
+            // `setIsoCountryCode` in particular CLEARS the ECC. Calling it unconditionally - which
+            // is what this did - therefore threw the BROADCASTER's country away and resolved
+            // against the RECEIVER's instead, so every station from a country the head unit is not
+            // currently in stopped resolving at all.
             when {
                 ecc != null -> resolver.setExtendedCountryCode(ecc)
+                // The SId embeds its own ECC: that beats a mere hint about where the receiver is.
+                resolver.hasCountryContext() -> Unit
                 isoCountryCode != null -> resolver.setIsoCountryCode(isoCountryCode)
-                // Without ECC or ISO the SID must be 8 chars long to derive the ECC; otherwise give up.
-                sid.length != 8 -> return@withContext null
+                // Nothing left to derive a country from.
+                else -> return@withContext null
             }
 
             resolver.resolveGCC().firstOrNull()?.gcc?.lowercase()

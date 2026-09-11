@@ -158,10 +158,27 @@ public class Resolver {
         mRdsPi = null;
         mDabSId = dabSId.toUpperCase(Locale.US);
 
+        // ETSI EN 300 401 clause 6.3.1: a 32-bit SId is ECC (8) | country id (4) | service
+        // reference (20), so an 8-character one always carries its own ECC in the top byte.
+        // Identifiers that do not obey that layout are not normalised here: this class implements
+        // the standard, and repairing what a tuner reports is the caller's business.
         if (mDabSId.length() == 8) {
             mEcc = mDabSId.substring(0, 2);
             mIsoCountryCode = null;
         }
+    }
+
+    /**
+     * Whether this resolver already knows which country to resolve against - set explicitly, or
+     * derived from an 8-character SId that embeds its own ECC.
+     *
+     * Callers use it to avoid overwriting the broadcaster's own country with a weaker hint: the
+     * setters are last-write-wins and {@link #setIsoCountryCode(String)} in particular CLEARS the
+     * ECC, so calling it after {@link #setDabSId(String)} would silently discard the more
+     * authoritative answer.
+     */
+    public boolean hasCountryContext() {
+        return mEcc != null || mIsoCountryCode != null;
     }
 
     public List<Result> resolveGCC() throws ResolutionException {
@@ -179,6 +196,9 @@ public class Resolver {
         } else if (mDabSId != null && mDabSId.length() == 4) {
             broadcastCountryId = String.valueOf(mDabSId.charAt(0));
         } else if (mDabSId != null && mDabSId.length() == 8) {
+            // ECC (8) | country id (4) | service reference (20): the country id is the third
+            // nibble. A SId that does not follow that layout simply resolves to nothing here, which
+            // is the correct answer for an identifier the standard does not define.
             broadcastCountryId = String.valueOf(mDabSId.charAt(2));
         } else {
             throw new IllegalStateException("RDS PI OR SId must be set before resolving");
